@@ -77,3 +77,27 @@ npm run dev
 - 每个业务模块的领域逻辑位于 `backend/app/services/`。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 评估气象更正联
+
+气象记录的「修正异常」不再把已签发记录退回草稿：原手簿页是已签发的本站记录，
+订正存档雨量必须出具**评估气象更正联**，复签后同步追查仍引用原手簿页的栖息地签档，
+保证订正后的存档与签档实际取用的雨量一致。
+
+- 领域逻辑：`backend/app/services/met_correction.py`（出具/复签/反查/签认/办理，全程幂等）。
+- 路由：`backend/app/routers/met_correction.py`，在通用资源路由之前注册。
+- 前端：气象记录行内「更正联」与栖息地评估行内「评估气象更正联」弹窗
+  （`frontend/src/components/MetCorrectionModal.vue`、`HabitatCorrectionModal.vue`），
+  栖息地列表页顶部展示待补核地块。
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /api/meteorology/{id}/corrections` | 出具更正联；同一编号（或相同订正内容）重复提交自动合并 |
+| `POST /api/meteorology/{id}/logbook-rewrite` | 把订正值填进旧手簿抄录栏：已签发原页属混合证据，不能放行 |
+| `GET /api/meteorology/{id}/corrections` | 订正条目反查：原手簿与地块采用结果同步对照 |
+| `POST /api/met-correction/{id}/countersign` | 复签生效：订正存档雨量，追查受影响地块并各开一张补核单 |
+| `GET /api/met-correction/{id}` | 更正联详情：可追到在用雨量和待补核的地块 |
+| `GET /api/met-correction/pending-rechecks` | 全部待补核地块（还需要去现场核查的地块） |
+| `POST /api/habitat/{id}/rainfall-signoff` | 评估班签认雨量手簿页；与订正同时送达时立即补核 |
+| `GET /api/habitat/{id}/filing-result` | 签档结果：送审手簿页、实际被接受的值、补核单 |
+| `POST /api/habitat/{id}/correction-handling` | 评估班办理：归档保存（采用订正雨量）或补核（待现场核查） |

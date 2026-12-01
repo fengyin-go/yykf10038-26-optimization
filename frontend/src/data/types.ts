@@ -5,7 +5,8 @@ export type EntryRow = {
   status: string
   pending: boolean
   abnormal: boolean
-  [field: string]: string | number | boolean
+  // 业务字段为动态中文键，且可能带嵌套结构（雨量手簿、rainfall_ref、补核单等）
+  [field: string]: any
 }
 
 export type ModuleMeta = {

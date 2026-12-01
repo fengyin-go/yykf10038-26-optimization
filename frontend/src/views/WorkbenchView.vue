@@ -28,6 +28,13 @@
       </span>
     </p>
 
+    <section v-if="meta.key === 'habitat' && pendingRechecks.length" class="recheck-panel" data-testid="pending-rechecks">
+      <strong>待补核地块（{{ pendingRechecks.length }}）：</strong>
+      <span v-for="plot in pendingRechecks" :key="plot.补核单编号" class="plot-chip">
+        {{ plot.评估区域 }} · {{ plot.补核单编号 }} · 订正 {{ plot.订正雨量 }}
+      </span>
+    </section>
+
     <form class="filter-bar" @submit.prevent="reload">
       <label v-for="field in filterFields" :key="field" class="filter-item">
         <span>{{ field }}</span>
@@ -60,6 +67,24 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'meteorology'"
+              class="link"
+              type="button"
+              :data-testid="`correction-${row.id}`"
+              @click="correctionRow = row"
+            >
+              更正联
+            </button>
+            <button
+              v-if="meta.key === 'habitat'"
+              class="link"
+              type="button"
+              :data-testid="`filing-${row.id}`"
+              @click="filingRow = row"
+            >
+              评估气象更正联
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -86,6 +111,19 @@
       </form>
     </div>
 
+    <MetCorrectionModal
+      v-if="correctionRow"
+      :row="correctionRow"
+      @close="correctionRow = null"
+      @changed="onCorrectionChanged"
+    />
+    <HabitatCorrectionModal
+      v-if="filingRow"
+      :row="filingRow"
+      @close="filingRow = null"
+      @changed="onCorrectionChanged"
+    />
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -100,9 +138,12 @@ import {
   createEntry,
   downloadEntries,
   listEntries,
+  loadPendingRechecks,
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
+import HabitatCorrectionModal from '@/components/HabitatCorrectionModal.vue'
+import MetCorrectionModal from '@/components/MetCorrectionModal.vue'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -115,6 +156,9 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const correctionRow = ref<EntryRow | null>(null)
+const filingRow = ref<EntryRow | null>(null)
+const pendingRechecks = ref<any[]>([])
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -167,6 +211,11 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  // 气象记录的「修正异常」不再退回草稿，改为打开评估气象更正联办理订正
+  if (meta.key === 'meteorology' && action === '修正异常') {
+    correctionRow.value = row
+    return
+  }
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
@@ -176,12 +225,27 @@ async function runAction(action: string, row: EntryRow) {
   }
 }
 
+async function loadRechecks() {
+  if (meta.key !== 'habitat') return
+  try {
+    const payload = await loadPendingRechecks()
+    pendingRechecks.value = payload.待补核地块 ?? []
+  } catch {
+    pendingRechecks.value = []
+  }
+}
+
+async function onCorrectionChanged() {
+  await reload()
+}
+
 async function reload() {
   errorMessage.value = ''
   try {
     const payload = await listEntries(meta.key, filters.value)
     rows.value = payload.items
     total.value = payload.total
+    await loadRechecks()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }
